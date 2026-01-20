@@ -1,0 +1,214 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Aesthetic Magic Particles - Video Ready</title>
+    <style>
+        body { margin: 0; overflow: hidden; background-color: #000; font-family: 'Segoe UI', sans-serif; }
+        canvas { display: block; }
+        #webcam { 
+            transform: scaleX(-1); 
+            position: fixed; bottom: 20px; left: 20px; width: 140px; 
+            border-radius: 12px; border: 1px solid #555; z-index: 10; opacity: 0.2;
+        }
+        .ui {
+            position: absolute; top: 20px; left: 50%; transform: translateX(-50%);
+            color: #fff; text-align: center; z-index: 20; text-shadow: 0 0 10px rgba(255,255,255,0.5);
+            pointer-events: none; opacity: 0.8;
+        }
+    </style>
+</head>
+<body>
+
+<div class="ui">
+    <p style="letter-spacing: 2px; font-size: 0.8em;">Genggam: GALAXY | Terbuka: LOVE | 2 Jari: SOFT FLOWER</p>
+    <div id="gesture-name" style="font-weight: 300; font-size: 1.2em;">MENUNGGU INPUT...</div>
+</div>
+<video id="webcam" autoplay playsinline></video>
+
+<script src="https://cdn.jsdelivr.net/npm/@mediapipe/hands/hands.js" crossorigin="anonymous"></script>
+<script src="https://cdn.jsdelivr.net/npm/@mediapipe/camera_utils/camera_utils.js" crossorigin="anonymous"></script>
+
+<script type="importmap">
+  {
+    "imports": {
+      "three": "https://unpkg.com/three@0.160.0/build/three.module.js",
+      "three/addons/": "https://unpkg.com/three@0.160.0/examples/jsm/"
+    }
+  }
+</script>
+
+<script type="module">
+    import * as THREE from 'three';
+    import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
+    import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
+    import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
+
+    // --- Scene Setup ---
+    const scene = new THREE.Scene();
+    const camera = new THREE.PerspectiveCamera(75, window.innerWidth / window.innerHeight, 0.1, 1000);
+    camera.position.z = 8;
+
+    const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
+    renderer.setSize(window.innerWidth, window.innerHeight);
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    document.body.appendChild(renderer.domElement);
+
+    const composer = new EffectComposer(renderer);
+    composer.addPass(new RenderPass(scene, camera));
+    // Bloom diperhalus agar tidak terlalu "blooming" atau silau di video
+    const bloomPass = new UnrealBloomPass(new THREE.Vector2(window.innerWidth, window.innerHeight), 1.8, 0.4, 0.2);
+    composer.addPass(bloomPass);
+
+    // --- Particle System ---
+    const particleCount = 9000; 
+    const particleGeo = new THREE.BufferGeometry();
+    const positions = new Float32Array(particleCount * 3);
+    const colors = new Float32Array(particleCount * 3);
+    
+    // Galaxy Data
+    const galaxyPos = new Float32Array(particleCount * 3);
+    const galaxyCols = new Float32Array(particleCount * 3);
+    for(let i=0; i<particleCount; i++) {
+        galaxyPos[i*3] = (Math.random() - 0.5) * 18;
+        galaxyPos[i*3+1] = (Math.random() - 0.5) * 12;
+        galaxyPos[i*3+2] = (Math.random() - 0.5) * 10;
+        galaxyCols[i*3] = Math.random();
+        galaxyCols[i*3+1] = Math.random();
+        galaxyCols[i*3+2] = Math.random();
+    }
+
+    particleGeo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+    particleGeo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+    
+    const particleMat = new THREE.PointsMaterial({
+        size: 0.025, // Diperkecil agar lebih halus
+        vertexColors: true, 
+        transparent: true, 
+        blending: THREE.AdditiveBlending,
+        opacity: 0.5
+    });
+    const sparks = new THREE.Points(particleGeo, particleMat);
+    scene.add(sparks);
+
+    let currentMode = 'flower';
+
+    // --- Shape Functions ---
+
+    function getSoftFlowerPoint(i) {
+        const t = (i / particleCount) * Math.PI * 2 * 4; 
+        const k = 6; // 6 Kelopak
+        const r = 2.5 * Math.cos(k * t);
+        
+        // SPREAD: Membuat partikel menyebar secara halus
+        const spread = (Math.random() - 0.5) * 0.4;
+        const volume = (Math.random() - 0.5) * 0.8;
+
+        return {
+            x: (r * Math.cos(t)) + spread,
+            y: (r * Math.sin(t)) + spread,
+            z: volume
+        };
+    }
+
+    function getHeartPoint(t) {
+        const x = 16 * Math.pow(Math.sin(t), 3);
+        const y = 13 * Math.cos(t) - 5 * Math.cos(2 * t) - 2 * Math.cos(3 * t) - Math.cos(4 * t);
+        const spread = (Math.random() - 0.5) * 0.2;
+        return { x: x/11 + spread, y: y/11 + spread, z: (Math.random()-0.5)*0.6 };
+    }
+
+    // --- MediaPipe Tracking ---
+    const videoElement = document.getElementById('webcam');
+    const statusText = document.getElementById('gesture-name');
+
+    const hands = new Hands({ locateFile: (file) => `https://cdn.jsdelivr.net/npm/@mediapipe/hands/${file}` });
+    hands.setOptions({ maxNumHands: 1, modelComplexity: 1, minDetectionConfidence: 0.8, minTrackingConfidence: 0.8 });
+
+    hands.onResults((results) => {
+        if (results.multiHandLandmarks && results.multiHandLandmarks.length > 0) {
+            const lm = results.multiHandLandmarks[0];
+            const upCount = [8, 12, 16, 20].filter(id => lm[id].y < lm[id-2].y).length;
+
+            if (upCount === 0) {
+                currentMode = 'galaxy';
+                statusText.innerText = "GALAXY";
+            } else if (upCount >= 4) {
+                currentMode = 'love';
+                statusText.innerText = "LOVE";
+            } else {
+                currentMode = 'flower';
+                statusText.innerText = "SOFT FLOWER";
+            }
+
+            const targetX = (lm[9].x - 0.5) * -16;
+            const targetY = (lm[9].y - 0.5) * -12;
+            sparks.position.lerp(new THREE.Vector3(targetX, targetY, 0), 0.1);
+        }
+    });
+
+    new Camera(videoElement, { onFrame: async () => await hands.send({image: videoElement}), width: 640, height: 480 }).start();
+
+    // --- Animation Loop ---
+    function animate() {
+        requestAnimationFrame(animate);
+        const posAttr = particleGeo.attributes.position;
+        const colAttr = particleGeo.attributes.color;
+        const time = Date.now() * 0.0008;
+
+        for (let i = 0; i < particleCount; i++) {
+            let tx, ty, tz, r, g, b;
+            const i3 = i * 3;
+
+            if (currentMode === 'flower') {
+                const p = getSoftFlowerPoint(i);
+                tx = p.x; ty = p.y; tz = p.z;
+                // Ungu Lembut ke Pink
+                r = 0.6 + Math.sin(time + i*0.01) * 0.2;
+                g = 0.2;
+                b = 0.8;
+            } 
+            else if (currentMode === 'galaxy') {
+                tx = galaxyPos[i3]; ty = galaxyPos[i3+1]; tz = galaxyPos[i3+2];
+                const flicker = Math.sin(time * 10 + i) * 0.4 + 0.6;
+                r = galaxyCols[i3] * flicker;
+                g = galaxyCols[i3+1] * flicker;
+                b = galaxyCols[i3+2] * flicker;
+            } 
+            else if (currentMode === 'love') {
+                const t = (i / particleCount) * Math.PI * 2;
+                const p = getHeartPoint(t);
+                tx = p.x; ty = p.y; tz = p.z;
+                r = 1.0; g = 0.3; b = 0.4;
+            }
+
+            // Smoothing Morphing (Dibuat sedikit lebih lambat agar sinematik)
+            posAttr.array[i3] += (tx - posAttr.array[i3]) * 0.04;
+            posAttr.array[i3+1] += (ty - posAttr.array[i3+1]) * 0.04;
+            posAttr.array[i3+2] += (tz - posAttr.array[i3+2]) * 0.04;
+
+            colAttr.array[i3] = r; 
+            colAttr.array[i3+1] = g; 
+            colAttr.array[i3+2] = b;
+        }
+
+        posAttr.needsUpdate = true;
+        colAttr.needsUpdate = true;
+        
+        sparks.rotation.z += 0.002;
+        sparks.rotation.y += 0.001;
+        
+        composer.render();
+    }
+    animate();
+
+    window.addEventListener('resize', () => {
+        camera.aspect = window.innerWidth / window.innerHeight;
+        camera.updateProjectionMatrix();
+        renderer.setSize(window.innerWidth, window.innerHeight);
+        composer.setSize(window.innerWidth, window.innerHeight);
+    });
+</script>
+</body>
+</html>
